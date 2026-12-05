@@ -15,20 +15,31 @@ The current frontend is an SDL3/C++ application with desktop and Android build p
 
 The melonDS platform adapter in `runtime/src/melon_platform.cpp` currently implements the `MP_*` and `Net_*` callbacks as no-op stubs. The port notes explain that wireless support was removed, including the prior local-instance/LAN/NAT paths. Therefore, online play cannot be added safely by only adding a lobby UI: the DS wireless transport and its lifecycle must first be restored or replaced with a compatible adapter.
 
-The melonDS source is a Git submodule. Changes to its networking internals should be isolated and pinned, rather than relying on undocumented behavior from a moving upstream revision.
+The repository pins melonDS submodule commit `906e9ebb27da8c6a715cd7abab4abfe8a8d29427`. The adapter contract is declared in melonDS `src/Platform.h`; the DS Wi-Fi state machine calls it from `src/Wifi.cpp`. Keep changes isolated and pinned rather than relying on undocumented behavior from a moving upstream revision.
+
+## Protocol audit findings
+
+- The melonDS platform contract defines distinct lifecycle callbacks: `MP_Begin` and `MP_End`.
+- Multiplayer frames passed through the `MP_*` callbacks are documented as a 12-byte DS TX header followed by the original 802.11 frame. This is not the Ethernet packet format used by `Net_*`.
+- The API separates ordinary packet send/receive from host command, client reply, ACK, host-packet receive, and reply-mask collection. A generic unordered byte relay would not preserve these semantics by itself.
+- The Wi-Fi state machine passes `USTimestamp` to send/receive callbacks and uses the returned reply mask and packet lengths to advance its emulated timing/state machine. Timestamp handling and callback return values are protocol-critical.
+- In the current port, every `MP_*` callback returns no data/zero and both `Net_*` callbacks are inert. There is no usable local multiplayer backend in this adapter today.
+- The submodule contains separate LAN and Netplay sources, but their existence does not prove that they can be wired directly into this port. The actual backend dependencies, initialization requirements, and thread model still need inspection before selecting one.
+
+The next audit task is to trace the melonDS multiplayer backend implementations and their frontend dependencies, then determine whether the local multiplayer API can be adapted without importing a full melonDS frontend.
 
 ## Proposed architecture
 
 1. **DS multiplayer adapter (native C++)**
    - Define an explicit host-side interface for starting/stopping a session and sending/receiving DS multiplayer traffic.
    - Adapt melonDS's multiplayer callbacks to that interface.
-   - Preserve packet ordering, command/reply/ack semantics, timeout behavior, and host/client roles required by the DS protocol.
+   - Preserve packet ordering, command/reply/ack semantics, timeout behavior, timestamps, and host/client roles required by the DS protocol.
    - Keep network I/O off the emulation/render thread; use bounded queues and explicit shutdown.
    - Start with local two-instance testing before introducing internet transport.
 
 2. **Online transport**
    - Use a small authoritative room/signaling service for room creation, join codes, player slots, and disconnect cleanup.
-   - Relay the DS multiplayer datagrams/messages between exactly two authenticated room members. The relay should not interpret or rewrite game payloads.
+   - Relay the DS multiplayer messages between exactly two authenticated room members. The relay should not interpret or rewrite game payloads.
    - Use an encrypted transport (TLS/WSS or an equivalent authenticated channel), random unguessable room credentials, message-size limits, rate limits, and strict two-player room membership.
    - Design for latency and packet loss; do not claim rollback or deterministic lockstep unless the game and emulator have been proven to support it.
    - Keep the transport implementation portable across Windows, Linux, Android, and iOS.
