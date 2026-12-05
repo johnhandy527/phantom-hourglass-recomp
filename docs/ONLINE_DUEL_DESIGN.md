@@ -1,0 +1,93 @@
+# Online Duel and iOS Development Plan
+
+This document records the implementation plan for the `feature/online-duel-foundation` branch.
+
+## Product target
+
+- Preserve the original Phantom Hourglass Nintendo DS Duel rules and game logic.
+- Allow two players to join a private room over the internet.
+- Support Windows, Linux, Android, and iOS clients, with mixed-platform matches.
+- Keep game data out of the repository and distributable packages. Each player supplies their own supported dump.
+
+## Current repository constraints
+
+The current frontend is an SDL3/C++ application with desktop and Android build paths. The Android application is a Java/Gradle shell around the native SDL frontend. There is no iOS application target or IPA packaging path yet.
+
+The melonDS platform adapter in `runtime/src/melon_platform.cpp` currently implements the `MP_*` and `Net_*` callbacks as no-op stubs. The port notes explain that wireless support was removed, including the prior local-instance/LAN/NAT paths. Therefore, online play cannot be added safely by only adding a lobby UI: the DS wireless transport and its lifecycle must first be restored or replaced with a compatible adapter.
+
+The melonDS source is a Git submodule. Changes to its networking internals should be isolated and pinned, rather than relying on undocumented behavior from a moving upstream revision.
+
+## Proposed architecture
+
+1. **DS multiplayer adapter (native C++)**
+   - Define an explicit host-side interface for starting/stopping a session and sending/receiving DS multiplayer traffic.
+   - Adapt melonDS's multiplayer callbacks to that interface.
+   - Preserve packet ordering, command/reply/ack semantics, timeout behavior, and host/client roles required by the DS protocol.
+   - Keep network I/O off the emulation/render thread; use bounded queues and explicit shutdown.
+   - Start with local two-instance testing before introducing internet transport.
+
+2. **Online transport**
+   - Use a small authoritative room/signaling service for room creation, join codes, player slots, and disconnect cleanup.
+   - Relay the DS multiplayer datagrams/messages between exactly two authenticated room members. The relay should not interpret or rewrite game payloads.
+   - Use an encrypted transport (TLS/WSS or an equivalent authenticated channel), random unguessable room credentials, message-size limits, rate limits, and strict two-player room membership.
+   - Design for latency and packet loss; do not claim rollback or deterministic lockstep unless the game and emulator have been proven to support it.
+   - Keep the transport implementation portable across Windows, Linux, Android, and iOS.
+
+3. **Frontend**
+   - Add a compact Online Duel flow: host room, join by code, ready, connecting, playing, disconnected.
+   - Keep room/network state outside the game module and expose only the minimum connection status/actions to the UI.
+   - Provide a user-visible reconnect/leave path and never silently resume a stale session.
+
+4. **iOS target**
+   - Add an iOS CMake/SDL3 build path and an Xcode-compatible app bundle target.
+   - Adapt file selection, ROM import, save storage, lifecycle/backgrounding, audio, touch/stylus input, and permissions to iOS.
+   - Add signing and IPA export as a documented local/CI packaging step. Signing credentials must remain outside the repository.
+   - Validate iPhone/iPad screen layouts and sustained performance before calling the IPA release-ready.
+
+## Milestones and acceptance criteria
+
+### M0 — Source and protocol audit
+- Pin and document the melonDS submodule commit.
+- Trace every `MP_*` and `Net_*` call site and the DS Duel discovery/handshake/data path.
+- Identify which multiplayer backend/API can be reused without changing game behavior.
+- Record thread ownership, packet limits, timing assumptions, and shutdown requirements.
+
+**Exit:** a reviewed protocol map and a test plan exist; no speculative protocol changes are made.
+
+### M1 — Local two-instance Duel
+- Restore a supported local transport or add a test transport that connects two emulator instances.
+- Verify discovery, host/client negotiation, commands, replies, acknowledgements, battle start, gameplay, and clean disconnect.
+- Add deterministic packet-trace tests where practical.
+
+**Exit:** two local clients complete a Duel match without relying on the internet service.
+
+### M2 — Online rooms and relay
+- Add authenticated room creation/join and a two-peer relay.
+- Test same-network, different-network, and mixed desktop/mobile peers.
+- Test latency, jitter, packet loss, duplicate delivery, malformed messages, and disconnects.
+
+**Exit:** two clients on separate networks can complete a Duel match with documented network requirements.
+
+### M3 — Android and iOS networking
+- Integrate the same transport with Android and iOS lifecycle/network APIs.
+- Ensure backgrounding, network changes, and app suspension fail safely.
+- Add cross-platform compatibility tests.
+
+**Exit:** desktop-to-Android, desktop-to-iOS, and Android-to-iOS matches work.
+
+### M4 — iOS packaging and release hardening
+- Build the app for supported iPhone/iPad architectures.
+- Validate ROM import, saves, touch controls, audio, suspend/resume, and thermal/performance behavior.
+- Produce a signed IPA using the owner's signing identity; keep certificates and provisioning profiles out of Git.
+
+**Exit:** repeatable IPA build instructions and a tested artifact.
+
+## Engineering guardrails
+
+- Do not commit ROMs, generated game code, save files, signing certificates, provisioning profiles, private keys, or service secrets.
+- Keep online services optional; offline single-player must continue working unchanged.
+- Keep networking disabled until a session is explicitly joined.
+- Bound queues and buffers; validate all remote input before it reaches melonDS.
+- Prefer a transport abstraction with unit tests over embedding WebSocket/HTTP logic in the emulator callbacks.
+- Preserve GPL-3.0 and third-party notices. Confirm licenses for any added networking dependency.
+- Do not describe a milestone as complete until it has been built and tested on the stated platforms.
