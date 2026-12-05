@@ -133,9 +133,9 @@ func writeFrame(w io.Writer, payload []byte) error {
 	return err
 }
 
-func relay(p, other *peer) {
+func relay(src io.Reader, other *peer) {
 	for {
-		payload, err := readFrame(p.conn)
+		payload, err := readFrame(src)
 		if err != nil { return }
 		select {
 		case other.send <- payload:
@@ -201,8 +201,7 @@ func serveClient(b *broker, conn net.Conn) {
 	}
 	if other == nil { b.remove(r); return }
 	go writer(p)
-	go writer(other)
-	relay(p, other)
+	relay(reader, other)
 	b.remove(r)
 }
 
