@@ -68,3 +68,36 @@ UDP data delivery is the closest fit to upstream LAN's unsequenced packet behavi
 - The existing Go TLS relay is a separate internet-relay scaffold; it is not used for this LAN milestone and TCP has not been validated for DS Wi-Fi timing.
 - Do not bundle ROM/game data. Users provide their own legally obtained game dump.
 - Preserve melonDS's GPL-3.0-or-later license and third-party notices when integrating upstream networking code.
+
+## iPhone + Android implementation decisions
+
+The first physical-device pairing target is iPhone + Android. Keep the transport implementation in shared C++ so the packet protocol and callback behavior are identical on both platforms.
+
+### Socket and connection model
+
+- Use native UDP sockets for the time-sensitive DS multiplayer datagrams and a separate TCP control connection for session setup, orderly leave, and liveness. Do not tunnel the game datagrams through the existing TCP relay.
+- Use portable socket APIs behind a small platform wrapper: POSIX sockets on iOS/Android, with a Winsock implementation retained as a later desktop compatibility path. Keep socket ownership and shutdown inside the runtime-owned transport.
+- Start with manual host address entry rather than broadcast discovery: the host displays its Wi-Fi IPv4 address and UDP/control ports; the guest enters them. This avoids multicast permissions and discovery complexity during protocol validation.
+- Make the host listen on all local interfaces, reject peers other than the single active guest, and validate every datagram's session token, sender, type, length, and timestamp before enqueueing it.
+- Do not assume that a successful socket send means the other emulator received the packet. Add sequence/diagnostic counters for testing without imposing reliable ordering on the DS data channel.
+
+### iOS requirements
+
+- Add an iOS application target and packaging path; the current repository has no iOS target and cannot produce an IPA yet.
+- Add `NSLocalNetworkUsageDescription` to the iOS app's Info.plist with a clear explanation that local network access connects two players for DS Duel.
+- Request local-network access through the app's normal connection flow and handle denial with a useful error. Manual IP entry does not remove Apple's local-network privacy requirement.
+- Keep sockets on native worker/control code, not the UI or render callback. Ensure backgrounding, app suspension, and termination close or invalidate the session cleanly.
+- Confirm the required signing, provisioning, minimum iOS version, SDL3 iOS integration, and IPA export workflow before claiming an installable IPA.
+
+### Android requirements
+
+- Retain the existing `INTERNET` permission for sockets and check behavior on the project's target SDK (currently 35) and supported Android versions.
+- Keep networking independent of the activity lifecycle; explicitly stop the session when the game/runtime exits and handle activity pause/resume without reusing a stale socket.
+- Test on two physical devices and account for Wi-Fi client isolation, VPNs, and guest networks that prevent peer-to-peer traffic.
+
+### Cross-platform acceptance sequence
+
+1. Build and run the shared transport unit tests on desktop first, including packet encoding/decoding, malformed datagrams, peer/session validation, queue bounds, and shutdown races.
+2. Build the Android native target and add the iOS target before attempting device-to-device validation.
+3. On the same ordinary Wi-Fi network, test Android-host/iPhone-guest and iPhone-host/Android-guest. Record local addresses, packet counts, loss, one-way receive timing where measurable, and disconnect behavior.
+4. Only after both directions work reliably should the project add automatic Bonjour/mDNS discovery, internet relay integration, or public matchmaking.
