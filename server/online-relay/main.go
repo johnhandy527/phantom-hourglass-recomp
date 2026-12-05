@@ -154,9 +154,10 @@ func writer(p *peer) {
 func serveClient(b *broker, conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
-	reader := bufio.NewReaderSize(conn, 4096)
-	line, err := reader.ReadString('\n')
-	if err != nil || len(line) > 1024 { return }
+	reader := bufio.NewReaderSize(conn, 1025)
+	lineBytes, err := reader.ReadSlice('\n')
+	if err != nil || len(lineBytes) > 1024 { return }
+	line := string(lineBytes)
 	var req request
 	if err := json.Unmarshal([]byte(line), &req); err != nil { _ = writeJSON(bufio.NewWriter(conn), response{Error:"invalid request"}); return }
 	_ = conn.SetDeadline(time.Time{})
