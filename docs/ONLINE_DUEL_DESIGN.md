@@ -28,6 +28,12 @@ The repository pins melonDS submodule commit `906e9ebb27da8c6a715cd7abab4abfe8a8
 
 The upstream melonDS tree at the pinned submodule commit already contains a reusable multiplayer abstraction: `src/net/MPInterface.h` and `MPInterface.cpp`. It defines `Dummy`, `LocalMP`, and `LAN` interface types; `LAN` implements the same command/reply/ACK callbacks and uses ENet with a reliable control channel and a separate MP data channel. The LAN implementation also has a UDP broadcast discovery path, which is LAN-only and cannot be assumed to work across the public internet. The port currently compiles a selected melonDS source list and has no ENet integration, so restoring this path requires auditing and adding ENet to the existing dependency/build setup. A practical route is to reuse the upstream MPInterface/LAN protocol as a starting point, add an internet-safe room/join mechanism (not LAN broadcast discovery), and verify behavior with two local instances before deploying a relay. The full frontend is not required for this abstraction.
 
+## Hosting decision: hosted and self-hosted
+
+Support both deployment modes from one server codebase. The project will publish a hosted service for convenient room-code play, while documenting the same relay as a self-hosted Go service for private communities. The client should expose a server endpoint setting, defaulting to the official hosted endpoint only when that service is actually deployed. No production endpoint or hosted service currently exists.
+
+A first Go TLS room-relay scaffold now lives in `server/online-relay/`. It supports create/join room control messages and bounded opaque frame forwarding for two peers. This is a connectivity prototype only: it is not integrated into the emulator, has not been built or tested in this environment, and TCP/TLS has not been validated against DS Wi-Fi timing. Treat it as a protocol/room-lifecycle spike, not a production transport. Before connecting melonDS, benchmark latency and jitter and decide whether an authenticated UDP/ENet-style datagram relay is required. The service also still needs rate limiting, abuse controls, expiry cleanup, metrics, deployment automation, and interoperability tests.
+
 ## Proposed architecture
 
 1. **DS multiplayer adapter (native C++)**
