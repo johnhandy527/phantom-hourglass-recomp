@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
-	"testing"
+	"testing"\n\t"time"
 )
 
 func TestFrameRoundTrip(t *testing.T) {
@@ -26,4 +26,27 @@ func TestRejectInvalidFrameLengths(t *testing.T) {
 		wire.Write(header[:])
 		if _, err := readFrame(&wire); err == nil { t.Fatalf("accepted invalid length %d", n) }
 	}
+}
+
+func TestRoomAllowsExactlyTwoPeers(t *testing.T) {
+	b := newBroker()
+	host := &peer{send: make(chan []byte, 1)}
+	guest := &peer{send: make(chan []byte, 1)}
+	extra := &peer{send: make(chan []byte, 1)}
+	code, err := b.create(host)
+	if err != nil { t.Fatal(err) }
+	if _, err := b.join(code, guest); err != nil { t.Fatal(err) }
+	if _, err := b.join(code, extra); err == nil { t.Fatal("accepted a third peer") }
+}
+
+func TestExpiredRoomCannotBeJoined(t *testing.T) {
+	b := newBroker()
+	host := &peer{send: make(chan []byte, 1)}
+	guest := &peer{send: make(chan []byte, 1)}
+	code, err := b.create(host)
+	if err != nil { t.Fatal(err) }
+	b.mu.Lock()
+	b.rooms[code].expires = time.Now().Add(-time.Second)
+	b.mu.Unlock()
+	if _, err := b.join(code, guest); err == nil { t.Fatal("accepted an expired room") }
 }
