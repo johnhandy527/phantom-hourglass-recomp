@@ -26,7 +26,7 @@ The repository pins melonDS submodule commit `906e9ebb27da8c6a715cd7abab4abfe8a8
 - In the current port, every `MP_*` callback returns no data/zero and both `Net_*` callbacks are inert. There is no usable local multiplayer backend in this adapter today.
 - The submodule contains separate LAN and Netplay sources, but their existence does not prove that they can be wired directly into this port. The actual backend dependencies, initialization requirements, and thread model still need inspection before selecting one.
 
-The next audit task is to trace the melonDS multiplayer backend implementations and their frontend dependencies, then determine whether the local multiplayer API can be adapted without importing a full melonDS frontend.
+The upstream melonDS tree at the pinned submodule commit already contains a reusable multiplayer abstraction: `src/net/MPInterface.h` and `MPInterface.cpp`. It defines `Dummy`, `LocalMP`, and `LAN` interface types; `LAN` implements the same command/reply/ACK callbacks and uses ENet with a reliable control channel and a separate MP data channel. The LAN implementation also has a UDP broadcast discovery path, which is LAN-only and cannot be assumed to work across the public internet. The port currently compiles a selected melonDS source list and has no ENet integration, so restoring this path requires auditing and adding ENet to the existing dependency/build setup. A practical route is to reuse the upstream MPInterface/LAN protocol as a starting point, add an internet-safe room/join mechanism (not LAN broadcast discovery), and verify behavior with two local instances before deploying a relay. The full frontend is not required for this abstraction.
 
 ## Proposed architecture
 
